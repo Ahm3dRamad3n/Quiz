@@ -520,6 +520,52 @@ function closeQuizPdfModal() {
   pendingPdfQuizForPrint = null;
 }
 
+function printWithDocumentTitle(options) {
+  const originalTitle = document.title;
+  let printFrame = null;
+  let titleRestored = false;
+  let windowBlurred = false;
+  const handleWindowBlur = () => {
+    windowBlurred = true;
+  };
+  const handleWindowFocus = () => {
+    if (windowBlurred) restoreTitle();
+  };
+  const restoreTitle = () => {
+    if (titleRestored) return;
+    titleRestored = true;
+    document.title = originalTitle;
+    window.removeEventListener("afterprint", restoreTitle);
+    window.removeEventListener("blur", handleWindowBlur);
+    window.removeEventListener("focus", handleWindowFocus);
+    printFrame?.contentWindow?.removeEventListener("afterprint", restoreTitle);
+  };
+
+  window.addEventListener("afterprint", restoreTitle);
+  window.addEventListener("blur", handleWindowBlur);
+  document.title = options.documentTitle;
+
+  try {
+    printJS({
+      ...options,
+      onPrintDialogClose: () => {
+        restoreTitle();
+        if (typeof options.onPrintDialogClose === "function") {
+          options.onPrintDialogClose();
+        }
+      },
+    });
+    window.addEventListener("focus", handleWindowFocus);
+    printFrame = document.getElementById(options.frameId || "printJS");
+    if (!titleRestored) {
+      printFrame?.contentWindow?.addEventListener("afterprint", restoreTitle);
+    }
+  } catch (error) {
+    restoreTitle();
+    throw error;
+  }
+}
+
 function printQuizAs(mode) {
   const overlay = document.getElementById("pdfModalOverlay");
   const quiz = pendingPdfQuizForPrint || currentQuiz;
@@ -544,7 +590,7 @@ function printQuizAs(mode) {
 
   const html = buildQuizPrintHtml(quiz, mode, lang);
   try {
-    printJS({
+    printWithDocumentTitle({
       printable: html,
       type: "raw-html",
       documentTitle: `Quiz_${quiz.name || "export"}`,
@@ -1864,7 +1910,7 @@ async function downloadErrorsPDF() {
 
   // 3. الطباعة
   try {
-    printJS({
+    printWithDocumentTitle({
       printable: reportHTML, // بنبعت الـ HTML كله كنص
       type: "raw-html", // نوع الطباعة: كود HTML خام
       documentTitle: `Result_${currentQuiz.name}`,
