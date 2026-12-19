@@ -13,14 +13,6 @@ import {
 } from "./shared.js";
 
 ShowLoadingScreen();
-window.addEventListener("load", () => {
-  requestAnimationFrame(() => {
-    // نطلب منه يستنى كمان فريم عشان نتأكد إن الرسم ظهر فعلياً للمستخدم
-    requestAnimationFrame(() => {
-      CloseLoadingScreen();
-    });
-  });
-});
 
 let quizzes = [];
 let currentQuiz = null;
@@ -1983,21 +1975,24 @@ function bindAllEvents() {
     ?.addEventListener("click", retakeQuiz);
 }
 
-function initHomePage() {
+async function initHomePage() {
   bindAllEvents();
   landingMode = !hasRouteParams();
   initializeApp();
 
   if (auth) {
-    auth.onAuthStateChanged((user) => {
+    auth.onAuthStateChanged(async (user) => {
       currentUser = user || null;
       updateAuthUI(currentUser);
       clearFeedMessage();
-      loadQuizzes();
+      await loadQuizzes();
+      CloseLoadingScreen();
     });
   } else {
     updateAuthUI(null);
-    loadQuizzes();
+    await loadQuizzes();
+    CloseLoadingScreen();
   }
 }
-initHomePage();
+
+await initHomePage();

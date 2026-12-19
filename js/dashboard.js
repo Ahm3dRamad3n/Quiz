@@ -13,14 +13,6 @@ import {
 } from "./shared.js";
 
 ShowLoadingScreen();
-window.addEventListener("load", () => {
-  requestAnimationFrame(() => {
-    // نطلب منه يستنى كمان فريم عشان نتأكد إن الرسم ظهر فعلياً للمستخدم
-    requestAnimationFrame(() => {
-      CloseLoadingScreen();
-    });
-  });
-});
 
 let currentUser = null;
 let myQuizzes = [];
@@ -2042,7 +2034,7 @@ btn.addEventListener("mouseleave", () => {
   startHideTimer();
 });
 
-function initDashboard() {
+async function initDashboard() {
   registerEventHandlers();
   loadTheme();
 
@@ -2059,7 +2051,8 @@ function initDashboard() {
     currentUser = user;
     updateUserHeader(user);
     await loadMyQuizzes();
+    CloseLoadingScreen();
     setStatus("Authenticated. You can manage your quizzes now.", "success");
   });
 }
-initDashboard();
+await initDashboard();
