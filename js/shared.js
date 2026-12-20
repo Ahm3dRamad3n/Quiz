@@ -128,13 +128,6 @@ export async function apiFetch(endpoint, options = {}) {
 }
 
 function showToastError(status, errMsg) {
-  let container = document.getElementById("toast-container");
-  if (!container) {
-    container = document.createElement("div");
-    container.id = "toast-container";
-    document.body.appendChild(container);
-  }
-
   let defaultMsg = "حدث خطأ غير متوقع.";
   if (status === 0) defaultMsg = errMsg;
   else if (status === 403) defaultMsg = "وصول مرفوض: لا تمتلك صلاحيات الإدارة!";
@@ -150,14 +143,32 @@ function showToastError(status, errMsg) {
   const iconClass =
     status === 0 ? "fa-solid fa-wifi" : "fa-solid fa-circle-exclamation";
 
+  showToast({ title: titleText, message: finalMessage, iconClass });
+}
+
+function showToast({
+  title,
+  message,
+  iconClass,
+  success = false,
+  duration = 4000,
+}) {
+  let container = document.getElementById("toast-container");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "toast-container";
+    document.body.appendChild(container);
+  }
+
   const toast = document.createElement("div");
-  toast.className = "custom-toast"; // استخدمنا كلاس واحد بس نظيف
+  toast.className = success ? "custom-toast success" : "custom-toast";
+  if (success) toast.setAttribute("role", "status");
 
   toast.innerHTML = `
         <i class="${iconClass} toast-icon"></i>
         <div class="toast-content">
-            <div class="toast-title">${titleText}</div>
-            <div class="toast-msg">${finalMessage}</div>
+            <div class="toast-title">${title}</div>
+            <div class="toast-msg">${message}</div>
         </div>
         <button class="toast-close" onclick="this.parentElement.remove()">
             <i class="fa-solid fa-xmark text-lg"></i>
@@ -166,37 +177,42 @@ function showToastError(status, errMsg) {
   `;
 
   container.appendChild(toast);
+  setTimeout(() => toast.classList.add("show"), 10);
 
-  setTimeout(() => {
-    toast.classList.add("show");
-  }, 10);
-
-  let remainingTime = 4000;
-  let startTime;
-  let timerId;
+  let remainingTime = duration,
+    startTime,
+    timerId;
   const progressBar = toast.querySelector(".toast-progress");
+  progressBar.style.animationDuration = `${duration}ms`;
 
+  const closeToast = (el) => {
+    el.classList.remove("show");
+    setTimeout(() => el.remove(), 300);
+  };
   const startTimer = () => {
     startTime = Date.now();
     progressBar.style.animationPlayState = "running";
     timerId = setTimeout(() => closeToast(toast), remainingTime);
   };
-
   const pauseTimer = () => {
     clearTimeout(timerId);
     remainingTime -= Date.now() - startTime;
     progressBar.style.animationPlayState = "paused";
   };
 
-  const closeToast = (element) => {
-    element.classList.remove("show");
-    setTimeout(() => element.remove(), 300);
-  };
-
   toast.addEventListener("mouseenter", pauseTimer);
   toast.addEventListener("mouseleave", startTimer);
-
   startTimer();
+}
+
+export function showToastSuccess(title, message, duration = 6000) {
+  showToast({
+    title,
+    message,
+    iconClass: "fa-solid fa-circle-check",
+    success: true,
+    duration,
+  });
 }
 
 export function getCurrentUser() {

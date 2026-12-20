@@ -1,4 +1,4 @@
-import { apiFetch, auth } from "./shared.js";
+import { apiFetch, auth, escapeHtml, showToastSuccess } from "./shared.js";
 
 // DOM Elements
 const authStatus = document.getElementById("auth-status");
@@ -25,9 +25,73 @@ const btnRefresh = document.getElementById("btn-refresh");
 const activeBansCount = document.getElementById("active-bans-count");
 const searchFilterInput = document.getElementById("search-filter");
 
+// عناصر قسم الحظر الدائم
+const banSectionTitle = document.getElementById("ban-section-title");
+const banSectionHelp = document.getElementById("ban-section-help");
+const banIdentifierLabel = document.getElementById("ban-identifier-label");
+const banIdentifierInput = document.getElementById("ban-identifier");
+const banIdentifierError = document.getElementById("ban-identifier-error");
+const btnPermanentBan = document.getElementById("btn-permanent-ban");
+const btnPermanentBanText = document.getElementById("btn-permanent-ban-text");
+
 let currentTab = "currently";
 let currentUser = null;
 let allFetchedData = []; // متغير لتخزين الداتا عشان الفلتر يشتغل عليها بدون ما يكلم السيرفر كل حرف
+let banInFlight = false; // عشان زرار الحظر ميتضغطش مرتين
+
+// نصوص قسم الحظر الدائم. المشروع مفيهوش قاموس نصوص، ودي أصغر طريقة تخلي القسم
+// يشتغل بلغتين حسب <html lang> من غير ما تلمس باقي الصفحة.
+const BAN_I18N = {
+  ar: {
+    title: "حظر دائم لمستخدم",
+    help: "أدخل UID المستخدم أو إيميله. لو إدخلت إيميل، السيرفر بيحوّله لـ UID ويحظر الحساب. الحظر الدائم لا ينتهي تلقائياً، ويُرفع فقط بزر «فك الحظر» من الجدول.",
+    label: "معرّف المستخدم أو الإيميل (UID / Email)",
+    placeholder: "Xk3pQ9rT2mNvB7cL4dFsA1 / name@example.com",
+    submit: "حظر دائم",
+    submitting: "جاري تنفيذ الحظر...",
+    confirmAction: "الحظر الدائم",
+    confirmTitle: "تأكيد الحظر الدائم",
+    confirmButton: "نعم، احظر نهائياً",
+    permanentNote:
+      "الحظر الدائم مش بينتهي لوحده، هيفضل شغال لحد ما ترفعه بزر «فك الحظر».",
+    permanentBadge: "حظر دائم",
+    empty: "أدخل UID أو إيميل أولاً.",
+    invalid: "المعرّف غير صالح: من غير مسافات أو «/»، وبحد أقصى 128 حرفاً.",
+    invalidEmail:
+      "الإيميل غير صالح. اكتب UID أو إيميل صحيح زي name@example.com.",
+    success: "تم الحظر الدائم",
+    uidLabel: "UID:",
+    untilLabel: "الحساب محظور حتى:",
+  },
+  en: {
+    title: "Permanently ban a user",
+    help: "Enter the user's UID or email. An email is resolved to its UID on the server before the ban. A permanent ban never expires; remove it with the Unban button in the table.",
+    label: "User ID or email (UID / Email)",
+    placeholder: "Xk3pQ9rT2mNvB7cL4dFsA1 / name@example.com",
+    submit: "Ban permanently",
+    submitting: "Banning...",
+    confirmAction: "the permanent ban",
+    confirmTitle: "Confirm permanent ban",
+    confirmButton: "Yes, ban permanently",
+    permanentNote:
+      "A permanent ban never expires on its own. Remove it with the Unban button.",
+    permanentBadge: "Permanent",
+    empty: "Enter a UID or an email first.",
+    invalid: 'Invalid identifier: no spaces or "/", 128 characters max.',
+    invalidEmail:
+      "Invalid email. Enter a UID or an address like name@example.com.",
+    success: "Permanent ban applied",
+    uidLabel: "UID:",
+    untilLabel: "The account stays banned until:",
+  },
+};
+
+const banLang = (document.documentElement.lang || "ar")
+  .toLowerCase()
+  .startsWith("en")
+  ? "en"
+  : "ar";
+const banT = BAN_I18N[banLang];
 
 // 1. نظام التحقق الصارم
 auth.onAuthStateChanged((user) => {
@@ -182,16 +246,30 @@ function renderTable(users) {
       banEndUtcTime < currentUtcTime &&
       user.bannedUntil !== "0001-01-01T00:00:00Z";
 
+    // الحظر الدائم بيتخزن بتاريخ بعيد (سنة 2125)، فبنعرضه «حظر دائم» مش مستوى
+    const isPermanentBan =
+      user.bannedUntil !== "0001-01-01T00:00:00Z" &&
+      banEndDate.getFullYear() - new Date().getFullYear() > 5;
+
     // عرض التاريخ: يتم تحويله تلقائياً لتوقيت المستخدم المحلي عند استخدام toLocaleString
     let dateStr = "غير محظور حالياً";
-    if (user.bannedUntil !== "0001-01-01T00:00:00Z" && !isExpired) {
+    if (isPermanentBan) {
+      dateStr = `<span class="text-red-300 font-bold">دائم</span>`;
+    } else if (user.bannedUntil !== "0001-01-01T00:00:00Z" && !isExpired) {
       dateStr = `<span class="text-red-300 font-medium">${banEndDate.toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" })}</span>`;
     } else if (isExpired) {
       dateStr = `<span class="text-gray-500">انتهى في: ${banEndDate.toLocaleDateString("ar-EG")}</span>`;
     }
 
+    // الحظر الدائم بيتشال بفك الحظر بس، فزر التخفيف بيتقفل
+    const reduceAttrs = isPermanentBan
+      ? 'disabled style="opacity:.4;cursor:not-allowed"'
+      : "";
+
     let levelBadge = "";
-    if (user.violationCount >= 4)
+    if (isPermanentBan)
+      levelBadge = `<span class="bg-red-900/50 text-red-400 border border-red-500/20 px-2 py-1 rounded text-xs font-bold">${banT.permanentBadge}</span>`;
+    else if (user.violationCount >= 4)
       levelBadge = `<span class="bg-red-900/50 text-red-400 border border-red-500/20 px-2 py-1 rounded text-xs font-bold">Level ${user.violationCount} (Max)</span>`;
     else if (user.violationCount > 0)
       levelBadge = `<span class="bg-yellow-900/50 text-yellow-400 border border-yellow-500/20 px-2 py-1 rounded text-xs font-medium">Level ${user.violationCount}</span>`;
@@ -206,7 +284,7 @@ function renderTable(users) {
                 <td class="px-6 py-4 whitespace-nowrap text-center">
                     <div class="flex items-center justify-center gap-2 hidden md:flex">
                         <!-- أزرار بالنص للأحجام الكبيرة -->
-                        <button onclick="executeAction('${user.identifier}', 'reduce')" class="bg-yellow-600/20 hover:bg-yellow-600 text-yellow-400 hover:text-white border border-yellow-600/50 px-3 py-1.5 rounded transition text-xs font-medium flex items-center gap-1">
+                        <button onclick="executeAction('${user.identifier}', 'reduce')" ${reduceAttrs} class="bg-yellow-600/20 hover:bg-yellow-600 text-yellow-400 hover:text-white border border-yellow-600/50 px-3 py-1.5 rounded transition text-xs font-medium flex items-center gap-1">
                             <i class="fa-solid fa-arrow-down"></i> تخفيف
                         </button>
                         <button onclick="executeAction('${user.identifier}', 'unban')" class="bg-green-600/20 hover:bg-green-600 text-green-400 hover:text-white border border-green-600/50 px-3 py-1.5 rounded transition text-xs font-medium flex items-center gap-1">
@@ -215,7 +293,7 @@ function renderTable(users) {
                     </div>
                     <div class="flex items-center justify-center gap-2 md:hidden">
                         <!-- أزرار أيقونات فقط للأحجام الصغيرة (موبايل) -->
-                        <button onclick="executeAction('${user.identifier}', 'reduce')" class="bg-yellow-600/20 hover:bg-yellow-600 text-yellow-400 hover:text-white border border-yellow-600/50 px-3 py-1.5 rounded transition text-xs" title="تخفيف درجة">
+                        <button onclick="executeAction('${user.identifier}', 'reduce')" ${reduceAttrs} class="bg-yellow-600/20 hover:bg-yellow-600 text-yellow-400 hover:text-white border border-yellow-600/50 px-3 py-1.5 rounded transition text-xs" title="تخفيف درجة">
                             <i class="fa-solid fa-arrow-down"></i>
                         </button>
                         <button onclick="executeAction('${user.identifier}', 'unban')" class="bg-green-600/20 hover:bg-green-600 text-green-400 hover:text-white border border-green-600/50 px-3 py-1.5 rounded transition text-xs" title="فك الحظر">
@@ -243,6 +321,15 @@ function showCustomConfirm(actionName, identifier, actionType) {
       btnConfirmAction.className =
         "flex-1 bg-green-600 hover:bg-green-700 text-white font-medium py-2.5 rounded-xl transition shadow-lg shadow-green-600/20";
       btnConfirmAction.innerText = "نعم، فك الحظر";
+    } else if (actionType === "ban") {
+      confirmTitle.innerText = banT.confirmTitle;
+      confirmTitle.className = "text-xl font-bold text-red-400 mb-2";
+      confirmIconBg.className =
+        "w-16 h-16 bg-red-900/30 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-500/30";
+      confirmIcon.className = "fa-solid fa-user-slash text-red-500 text-3xl";
+      btnConfirmAction.className =
+        "flex-1 bg-red-600 hover:bg-red-700 text-white font-medium py-2.5 rounded-xl transition shadow-lg shadow-red-600/20";
+      btnConfirmAction.innerText = banT.confirmButton;
     } else {
       confirmTitle.innerText = "تأكيد تخفيف العقوبة";
       confirmTitle.className = "text-xl font-bold text-yellow-400 mb-2";
@@ -255,7 +342,12 @@ function showCustomConfirm(actionName, identifier, actionType) {
     }
 
     // كتابة الرسالة وتنسيق الـ IP أو الـ ID بشكل بارز
-    confirmMessage.innerHTML = `هل أنت متأكد من <strong>${actionName}</strong>:<br><span class="text-indigo-300 font-mono mt-3 p-2 bg-gray-900 rounded block border border-gray-700">${identifier}</span>`;
+    const permanentNote =
+      actionType === "ban"
+        ? `<p class="text-xs text-red-400 mt-4 leading-relaxed">${banT.permanentNote}</p>`
+        : "";
+
+    confirmMessage.innerHTML = `هل أنت متأكد من <strong>${actionName}</strong>:<br><span class="text-indigo-300 font-mono mt-3 p-2 bg-gray-900 rounded block border border-gray-700">${identifier}</span>${permanentNote}`;
 
     // إظهار النافذة
     actionConfirmModal.classList.remove("hidden");
@@ -300,6 +392,142 @@ window.executeAction = async function (identifier, action) {
     bansTableBody.innerHTML = originalHtml;
   }
 };
+
+// 6. الحظر الدائم
+function applyBanLanguage() {
+  banSectionTitle.innerText = banT.title;
+  banSectionHelp.innerText = banT.help;
+  banIdentifierLabel.innerText = banT.label;
+  banIdentifierInput.placeholder = banT.placeholder;
+  btnPermanentBanText.innerText = banT.submit;
+}
+
+// رسالة الخطأ تحت الخانة. مفيش أي عرض أخطاء للنماذج في الصفحة، فدي الحتة الوحيدة الناقصة.
+function setBanFieldError(message) {
+  banIdentifierError.innerText = message;
+  banIdentifierError.classList.toggle("hidden", !message);
+
+  if (message) {
+    banIdentifierInput.classList.remove(
+      "border-gray-600",
+      "focus:border-indigo-500",
+      "focus:ring-indigo-500",
+    );
+    banIdentifierInput.classList.add(
+      "border-red-500",
+      "focus:border-red-500",
+      "focus:ring-red-500",
+    );
+  } else {
+    banIdentifierInput.classList.remove(
+      "border-red-500",
+      "focus:border-red-500",
+      "focus:ring-red-500",
+    );
+    banIdentifierInput.classList.add(
+      "border-gray-600",
+      "focus:border-indigo-500",
+      "focus:ring-indigo-500",
+    );
+  }
+}
+
+function validateBanIdentifier(identifier) {
+  if (!identifier) return banT.empty;
+  // «/» ممنوعة على الحالتين لأن المعرّف بيدخل في الـ URL، وأي «/» بتخلي الراوت نفسه 404.
+  if (
+    identifier.length > 128 ||
+    identifier.includes("/") ||
+    /\s/.test(identifier)
+  )
+    return banT.invalid;
+  // لو فيه «@» يبقى إيميل، ولازم شكله يبقى إيميل. غير كده بيتعامل كـ UID.
+  if (
+    identifier.includes("@") &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)
+  )
+    return banT.invalidEmail;
+  return "";
+}
+
+function setBanInFlight(inFlight) {
+  banInFlight = inFlight;
+  btnPermanentBan.disabled = inFlight;
+  banIdentifierInput.disabled = inFlight;
+  btnPermanentBanText.innerText = inFlight ? banT.submitting : banT.submit;
+  btnPermanentBan.querySelector("i").className = inFlight
+    ? "fa-solid fa-circle-notch fa-spin"
+    : "fa-solid fa-user-slash";
+}
+
+async function executePermanentBan() {
+  if (banInFlight) return;
+
+  const identifier = banIdentifierInput.value.trim();
+  const problem = validateBanIdentifier(identifier);
+
+  if (problem) {
+    setBanFieldError(problem);
+    banIdentifierInput.focus();
+    return;
+  }
+
+  setBanFieldError("");
+
+  // نفس مودال التأكيد اللي الجدول بيستخدمه، بفرع أحمر للحظر الدائم
+  const isConfirmed = await showCustomConfirm(
+    banT.confirmAction,
+    escapeHtml(identifier),
+    "ban",
+  );
+
+  if (!isConfirmed) return;
+
+  setBanInFlight(true);
+
+  try {
+    // apiFetch هو المسار الوحيد للشبكة، وهو نفسه بيعرض التوست على أي رد مش 2xx
+    const res = await apiFetch(
+      `/admin/bans/${encodeURIComponent(identifier)}/permanent-ban`,
+      { method: "POST" },
+    );
+
+    if (!res.ok) return;
+
+    const data = await res.json();
+    const resolvedUid = data && typeof data.uid === "string" ? data.uid : "";
+    const until = data && data.bannedUntil ? new Date(data.bannedUntil) : null;
+    const lines = [`${banT.success} ${escapeHtml(identifier)}`];
+
+    // لو الإدخال كان إيميل، بنوضح الـ UID اللي اتحظر فعلًا
+    if (resolvedUid && resolvedUid !== identifier)
+      lines.push(`${banT.uidLabel} ${escapeHtml(resolvedUid)}`);
+
+    if (until && !isNaN(until.getTime()))
+      lines.push(
+        `${banT.untilLabel} ${until.toLocaleString(banLang === "ar" ? "ar-EG" : "en-GB", { dateStyle: "medium", timeStyle: "short" })}`,
+      );
+
+    banIdentifierInput.value = "";
+    showToastSuccess(banT.success, lines.join(" . "));
+    fetchBansData();
+  } finally {
+    setBanInFlight(false);
+  }
+}
+
+btnPermanentBan.addEventListener("click", executePermanentBan);
+
+banIdentifierInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    executePermanentBan();
+  }
+});
+
+banIdentifierInput.addEventListener("input", () => setBanFieldError(""));
+
+applyBanLanguage();
 
 // دالة مساعدة لمعالجة أخطاء التحقق الأولية
 function handleErrorAuth(res) {

@@ -593,7 +593,7 @@ function printQuizAs(mode) {
     printWithDocumentTitle({
       printable: html,
       type: "raw-html",
-      documentTitle: `Quiz_${quiz.name || "export"}`,
+      documentTitle: `Quiz_${escapeHtml(quiz.name || "export")}`,
     });
   } catch (error) {
     console.error(error);
@@ -1768,7 +1768,7 @@ async function downloadErrorsPDF() {
                 <div class="print-container" dir="${direction}">
                     <div class="header">
                         <h1>تقرير مراجعه الاخطاء</h1>
-                        <h2>${currentQuiz.name}</h2>
+                        <h2>${escapeHtml(currentQuiz.name || "")}</h2>
                         <div class="score-box">
                             النتيجة: <span style="color: ${correctCount >= currentQuiz.questions.length / 2 ? "green" : "#cf1322"}">
                             ${correctCount} من ${currentQuiz.questions.length} (${percentage}%)
@@ -1913,7 +1913,7 @@ async function downloadErrorsPDF() {
     printWithDocumentTitle({
       printable: reportHTML, // بنبعت الـ HTML كله كنص
       type: "raw-html", // نوع الطباعة: كود HTML خام
-      documentTitle: `Result_${currentQuiz.name}`,
+      documentTitle: `Result_${escapeHtml(currentQuiz.name || "")}`,
     });
   } catch (error) {
     console.error(error);

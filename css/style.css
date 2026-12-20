@@ -2469,6 +2469,17 @@ input[type="radio"]:focus-visible {
   opacity: 1;
 }
 
+.custom-toast.success {
+  border-right-color: var(--success);
+}
+.custom-toast.success .toast-icon,
+.custom-toast.success .toast-title {
+  color: var(--success);
+}
+.custom-toast.success .toast-progress {
+  background-color: var(--success);
+}
+
 /* نصوص وأيقونات الرسالة - متوافقة مع الثيمات */
 .toast-icon {
   color: var(--danger);
