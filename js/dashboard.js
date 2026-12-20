@@ -301,7 +301,7 @@ function getQuestionField(index, field, lang, optionIndex) {
 
 function buildShareBaseUrl() {
   return `${window.location.origin}${window.location.pathname.replace(
-    "dashboard.html",
+    "dashboard",
     "",
   )}`;
 }
@@ -2044,7 +2044,7 @@ async function initDashboard() {
 
   auth.onAuthStateChanged(async (user) => {
     if (!user) {
-      window.location.href = "index.html";
+      window.location.href = "./";
       return;
     }
 

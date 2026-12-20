@@ -112,7 +112,7 @@ auth.onAuthStateChanged((user) => {
 });
 
 btnCancelWarning.addEventListener("click", () => {
-  window.location.href = "index.html";
+  window.location.href = "./";
 });
 
 btnAgreeWarning.addEventListener("click", async () => {
